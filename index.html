@@ -203,11 +203,24 @@ function updatePreview() {
     showLatest();
   }
 }
+// Current level: last measurement + refills dated after it
+function currentState() {
+  const list = sorted();
+  let last = null, idx = -1;
+  list.forEach((e, i) => { if (e.type === "m") { last = e; idx = i; } });
+  if (!last) return null;
+  const after = list.slice(idx + 1).filter(e => e.type === "f");
+  const added = after.reduce((s, e) => s + e.liters, 0);
+  return { last, added, liters: Math.min(last.liters + added, CAPACITY), lastFill: after[after.length - 1] };
+}
 function showLatest() {
-  const ms = sorted().filter(e => e.type === "m");
-  const last = ms[ms.length - 1];
-  if (!last) { $("liters").textContent = "–"; $("litersSub").textContent = "Vul een peilhoogte in"; $("oilRect").setAttribute("height", 0); return; }
-  showLevel(last.liters, `${nf1.format(last.liters / CAPACITY * 100)} % vol · laatste meting ${fmtDate(last.date)}`);
+  const st = currentState();
+  if (!st) { $("liters").textContent = "–"; $("litersSub").textContent = "Vul een peilhoogte in"; $("oilRect").setAttribute("height", 0); return; }
+  const pct = `${nf1.format(st.liters / CAPACITY * 100)} % vol`;
+  const sub = st.added > 0
+    ? `${pct} · meting ${fmtDate(st.last.date)} (${fmtL(st.last.liters)}) + bijgevuld ${fmtL(st.added)}`
+    : `${pct} · laatste meting ${fmtDate(st.last.date)}`;
+  showLevel(st.liters, sub);
 }
 
 // ---------- Render ----------
@@ -243,7 +256,8 @@ function render() {
   let totUsed = 0, totDays = 0;
   per.forEach(p => { totUsed += p.used; totDays += p.days; });
   $("sTotalAvg").textContent = totDays > 0 ? nf1.format(totUsed / totDays) + " L" : "–";
-  $("sFree").textContent = last ? fmtL(CAPACITY - last.liters) : "–";
+  const st = currentState();
+  $("sFree").textContent = st ? fmtL(CAPACITY - st.liters) : "–";
   updatePreview();
 }
 
