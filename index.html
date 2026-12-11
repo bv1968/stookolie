@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Stookolie">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Stookolie</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #ffffff; --ink: #1f2328; --muted: #6b6f76;
+    --line: #e3ded3; --accent: #b4561f; --accent-soft: #f6e6da; --oil: #c9852f; --ok: #2f7d4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181a; --card: #222427; --ink: #eceae6; --muted: #9a9ea5;
+      --line: #34373b; --accent: #e08a4f; --accent-soft: #3a2a1f; --oil: #d9993f; --ok: #5fbf86; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px); }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 8px 4px 16px; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 24px 4px 8px; font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .result { display: flex; gap: 16px; align-items: center; }
+  .tank { width: 92px; height: 92px; flex: none; }
+  .big { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .sub { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+  input { width: 100%; font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); -webkit-appearance: none; appearance: none; }
+  input[type=date] { min-height: 46px; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; min-width: 0; }
+  .tabs { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; margin-bottom: 4px; border: 1px solid var(--line); }
+  .tabs button { flex: 1; border: 0; background: transparent; font: inherit; font-size: 15px; padding: 8px; border-radius: 8px; color: var(--muted); }
+  .tabs button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  button.primary { width: 100%; margin-top: 16px; font: inherit; font-weight: 600; font-size: 17px; padding: 12px;
+    border-radius: 10px; border: 0; background: var(--accent); color: #fff; }
+  button.secondary { font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 13px; color: var(--muted); }
+  ul.hist { list-style: none; margin: 0; padding: 0; }
+  ul.hist li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+  .hrow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .hdate { font-weight: 600; }
+  .hval { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); margin-left: 6px; font-weight: 600; }
+  .tag.fill { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+  .hcons { font-size: 14px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .hact { display: flex; gap: 14px; margin-top: 6px; }
+  .hact button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; padding: 0; }
+  .empty { color: var(--muted); text-align: center; padding: 16px; }
+  .note { font-size: 13px; color: var(--muted); margin: 8px 4px; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-size: 15px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .err { color: #c0392b; font-size: 14px; margin-top: 6px; min-height: 1em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stookolie</h1>
+
+  <div class="card">
+    <div class="result">
+      <svg class="tank" viewBox="0 0 100 100" aria-hidden="true">
+        <defs><clipPath id="c"><circle cx="50" cy="50" r="46"/></clipPath></defs>
+        <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/>
+        <rect id="oilRect" x="0" y="96" width="100" height="0" fill="var(--oil)" clip-path="url(#c)"/>
+      </svg>
+      <div>
+        <div class="big" id="liters">–</div>
+        <div class="sub" id="litersSub">Vul een peilhoogte in</div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Nieuwe invoer</h2>
+  <div class="card">
+    <div class="tabs" role="tablist">
+      <button id="tabM" class="on" type="button">Meting</button>
+      <button id="tabF" type="button">Bijgevuld</button>
+    </div>
+    <div class="row">
+      <div id="fieldM">
+        <label for="height">Peilhoogte (cm)</label>
+        <input id="height" type="number" inputmode="decimal" min="0" max="125" step="0.1" placeholder="bv. 48">
+      </div>
+      <div id="fieldF" hidden>
+        <label for="fill">Bijgevuld (liter)</label>
+        <input id="fill" type="number" inputmode="decimal" min="0" step="1" placeholder="bv. 2000">
+      </div>
+      <div>
+        <label for="date">Datum</label>
+        <input id="date" type="date">
+      </div>
+    </div>
+    <div class="err" id="err"></div>
+    <button class="primary" id="save" type="button">Meting opslaan</button>
+  </div>
+
+  <h2>Verbruik</h2>
+  <div class="stats">
+    <div class="stat"><b id="sLast">–</b><span>verbruikt sinds vorige meting</span></div>
+    <div class="stat"><b id="sAvg">–</b><span>gemiddeld per dag (laatste periode)</span></div>
+    <div class="stat"><b id="sTotalAvg">–</b><span>gemiddeld per dag (alles)</span></div>
+    <div class="stat"><b id="sFree">–</b><span>nog bij te vullen (tot vol)</span></div>
+  </div>
+
+  <h2>Historiek</h2>
+  <ul class="hist" id="hist"></ul>
+  <div class="row" style="margin-top:8px">
+    <button class="secondary" id="export" type="button" style="flex:1">Exporteer naar Excel</button>
+  </div>
+  <p class="note">Tank: liggende cilinder, 400 cm lang, Ø 125 cm, inhoud <span id="cap"></span> L. De gegevens staan alleen op deze iPhone; exporteer geregeld als back-up.</p>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// ---------- Tank ----------
+const TANK = { lengthCm: 400, diameterCm: 125 };
+const R = TANK.diameterCm / 2;
+
+// Liters in a horizontal cylinder at fill height h (cm from bottom)
+function litersAt(h) {
+  h = Math.min(Math.max(h, 0), TANK.diameterCm);
+  const area = R * R * Math.acos((R - h) / R) - (R - h) * Math.sqrt(2 * R * h - h * h); // cm²
+  return area * TANK.lengthCm / 1000;
+}
+const CAPACITY = litersAt(TANK.diameterCm);
+
+// ---------- Storage ----------
+const KEY = "stookolie.entries.v1";
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } }
+function store(list) { localStorage.setItem(KEY, JSON.stringify(list)); }
+let entries = load(); // {id, type:'m'|'f', date:'YYYY-MM-DD', cm?, liters, created}
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+const nf0 = new Intl.NumberFormat("nl-BE", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("nl-BE", { maximumFractionDigits: 1 });
+const fmtL = v => nf0.format(Math.round(v)) + " L";
+function todayISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+function fmtDate(iso) { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; }
+function daysBetween(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }
+function parseNum(s) { return parseFloat(String(s).replace(",", ".")); }
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1800); }
+
+// Sorted chronologically; same day: refill before measurement (measure after filling)
+function sorted() {
+  return [...entries].sort((a, b) => a.date.localeCompare(b.date) || (a.type === b.type ? a.created - b.created : (a.type === "f" ? -1 : 1)));
+}
+
+// Periods between consecutive measurements
+function periods() {
+  const list = sorted();
+  const out = new Map();
+  let prev = null, refills = 0;
+  for (const e of list) {
+    if (e.type === "f") { if (prev) refills += e.liters; continue; }
+    if (prev) {
+      const used = prev.liters + refills - e.liters;
+      const days = daysBetween(prev.date, e.date);
+      out.set(e.id, { from: prev, used, days, refills, perDay: days > 0 ? used / days : null });
+    }
+    prev = e; refills = 0;
+  }
+  return out;
+}
+
+// ---------- Live preview ----------
+function showLevel(liters, sub) {
+  $("liters").textContent = fmtL(liters);
+  $("litersSub").textContent = sub;
+  // draw by height, not volume
+  const h = levelHeightFromLiters(liters);
+  const px = 92 * h / TANK.diameterCm;
+  $("oilRect").setAttribute("y", 96 - px);
+  $("oilRect").setAttribute("height", px);
+}
+function levelHeightFromLiters(l) { let lo = 0, hi = TANK.diameterCm; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; litersAt(m) < l ? lo = m : hi = m; } return lo; }
+
+let mode = "m";
+function updatePreview() {
+  const v = parseNum($("height").value);
+  if (mode === "m" && !isNaN(v)) {
+    if (v < 0 || v > TANK.diameterCm) { $("err").textContent = `Hoogte moet tussen 0 en ${TANK.diameterCm} cm liggen.`; return; }
+    $("err").textContent = "";
+    const l = litersAt(v);
+    showLevel(l, `${nf1.format(l / CAPACITY * 100)} % vol · bij ${nf1.format(v)} cm`);
+  } else {
+    $("err").textContent = "";
+    showLatest();
+  }
+}
+function showLatest() {
+  const ms = sorted().filter(e => e.type === "m");
+  const last = ms[ms.length - 1];
+  if (!last) { $("liters").textContent = "–"; $("litersSub").textContent = "Vul een peilhoogte in"; $("oilRect").setAttribute("height", 0); return; }
+  showLevel(last.liters, `${nf1.format(last.liters / CAPACITY * 100)} % vol · laatste meting ${fmtDate(last.date)}`);
+}
+
+// ---------- Render ----------
+function render() {
+  const per = periods();
+  const list = sorted().reverse();
+  const ul = $("hist");
+  ul.innerHTML = "";
+  if (!list.length) ul.innerHTML = '<li class="empty">Nog geen metingen.</li>';
+  for (const e of list) {
+    const li = document.createElement("li");
+    const isM = e.type === "m";
+    let html = `<div class="hrow"><span><span class="hdate">${fmtDate(e.date)}</span>` +
+      `<span class="tag ${isM ? "" : "fill"}">${isM ? "meting" : "bijgevuld"}</span></span>` +
+      `<span class="hval">${isM ? fmtL(e.liters) : "+ " + fmtL(e.liters)}</span></div>`;
+    if (isM) {
+      html += `<div class="hcons">${nf1.format(e.cm)} cm`;
+      const p = per.get(e.id);
+      if (p) html += ` · verbruikt ${fmtL(p.used)} in ${p.days} d` + (p.perDay !== null ? ` · ${nf1.format(p.perDay)} L/dag` : "");
+      html += `</div>`;
+    }
+    html += `<div class="hact"><button data-edit="${e.id}">Wijzig</button><button data-del="${e.id}">Verwijder</button></div>`;
+    li.innerHTML = html;
+    ul.appendChild(li);
+  }
+
+  // stats
+  const ms = sorted().filter(e => e.type === "m");
+  const last = ms[ms.length - 1];
+  const lp = last && per.get(last.id);
+  $("sLast").textContent = lp ? fmtL(lp.used) : "–";
+  $("sAvg").textContent = lp && lp.perDay !== null ? nf1.format(lp.perDay) + " L" : "–";
+  let totUsed = 0, totDays = 0;
+  per.forEach(p => { totUsed += p.used; totDays += p.days; });
+  $("sTotalAvg").textContent = totDays > 0 ? nf1.format(totUsed / totDays) + " L" : "–";
+  $("sFree").textContent = last ? fmtL(CAPACITY - last.liters) : "–";
+  updatePreview();
+}
+
+// ---------- Input ----------
+let editing = null;
+function setMode(m) {
+  mode = m;
+  $("tabM").classList.toggle("on", m === "m");
+  $("tabF").classList.toggle("on", m === "f");
+  $("fieldM").hidden = m !== "m";
+  $("fieldF").hidden = m !== "f";
+  $("save").textContent = (editing ? "Wijziging opslaan" : (m === "m" ? "Meting opslaan" : "Bijvulling opslaan"));
+  updatePreview();
+}
+$("tabM").onclick = () => setMode("m");
+$("tabF").onclick = () => setMode("f");
+$("height").oninput = updatePreview;
+
+function resetForm() {
+  editing = null;
+  $("height").value = ""; $("fill").value = ""; $("date").value = todayISO();
+  setMode(mode);
+}
+
+$("save").onclick = () => {
+  const date = $("date").value;
+  if (!date) { $("err").textContent = "Kies een datum."; return; }
+  let rec;
+  if (mode === "m") {
+    const cm = parseNum($("height").value);
+    if (isNaN(cm) || cm < 0 || cm > TANK.diameterCm) { $("err").textContent = `Geef een hoogte tussen 0 en ${TANK.diameterCm} cm.`; return; }
+    rec = { type: "m", date, cm, liters: litersAt(cm) };
+  } else {
+    const l = parseNum($("fill").value);
+    if (isNaN(l) || l <= 0) { $("err").textContent = "Geef het aantal liter."; return; }
+    rec = { type: "f", date, liters: l };
+  }
+  if (editing) {
+    const i = entries.findIndex(e => e.id === editing);
+    entries[i] = { ...entries[i], ...rec, cm: rec.cm };
+    toast("Gewijzigd");
+  } else {
+    entries.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now(), ...rec });
+    toast("Opgeslagen");
+  }
+  store(entries);
+  resetForm();
+  render();
+};
+
+$("hist").onclick = ev => {
+  const del = ev.target.dataset.del, ed = ev.target.dataset.edit;
+  if (del) {
+    const e = entries.find(x => x.id === del);
+    if (!confirm(`${e.type === "m" ? "Meting" : "Bijvulling"} van ${fmtDate(e.date)} verwijderen?`)) return;
+    entries = entries.filter(x => x.id !== del);
+    store(entries); render(); toast("Verwijderd");
+  } else if (ed) {
+    const e = entries.find(x => x.id === ed);
+    editing = e.id;
+    $("date").value = e.date;
+    if (e.type === "m") $("height").value = e.cm; else $("fill").value = e.liters;
+    setMode(e.type);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+};
+
+// ---------- Excel export (.xlsx, no external libraries) ----------
+function xmlEsc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function colName(i) { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+function excelDate(iso) { return Date.parse(iso + "T00:00:00Z") / 86400000 + 25569; }
+
+function buildXlsx(rows) {
+  // rows: array of arrays; cell = {v, t:'s'|'n'|'d'}
+  let sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' +
+    '<col min="1" max="1" width="12" customWidth="1"/><col min="2" max="2" width="11" customWidth="1"/>' +
+    '<col min="3" max="8" width="16" customWidth="1"/></cols><sheetData>';
+  rows.forEach((r, ri) => {
+    sheet += `<row r="${ri + 1}">`;
+    r.forEach((c, ci) => {
+      if (c == null || c.v === "" || c.v == null) return;
+      const ref = colName(ci) + (ri + 1);
+      if (c.t === "s") sheet += `<c r="${ref}" t="inlineStr"${ri === 0 ? ' s="1"' : ""}><is><t>${xmlEsc(c.v)}</t></is></c>`;
+      else if (c.t === "d") sheet += `<c r="${ref}" s="2"><v>${c.v}</v></c>`;
+      else sheet += `<c r="${ref}" s="${c.dec ? 4 : 3}"><v>${c.v}</v></c>`;
+    });
+    sheet += "</row>";
+  });
+  sheet += '</sheetData></worksheet>';
+
+  const files = {
+    "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Stookolie" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+    "xl/styles.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" numFmtId="164" applyNumberFormat="1"/><xf xfId="0" numFmtId="3" applyNumberFormat="1"/><xf xfId="0" numFmtId="4" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+    "xl/worksheets/sheet1.xml": sheet,
+  };
+  return zipStore(files);
+}
+
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const nb = enc.encode(name), data = enc.encode(content), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(8, 0, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+    h.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+    c.setUint16(28, nb.length, true); c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), nb);
+    offset += 30 + nb.length + data.length;
+  }
+  const cSize = central.reduce((s, a) => s + a.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  const n = Object.keys(files).length;
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, n, true); e.setUint16(10, n, true);
+  e.setUint32(12, cSize, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+function exportRows() {
+  const per = periods();
+  const S = v => ({ v, t: "s" }), N = (v, dec) => v == null ? null : ({ v: dec ? Math.round(v * 10) / 10 : Math.round(v), t: "n", dec });
+  const rows = [["Datum", "Type", "Peilhoogte (cm)", "Liter in tank", "Bijgevuld (L)", "Verbruik sinds vorige meting (L)", "Dagen", "Gem. verbruik (L/dag)"].map(S)];
+  for (const e of sorted()) {
+    const p = e.type === "m" ? per.get(e.id) : null;
+    rows.push([{ v: excelDate(e.date), t: "d" }, S(e.type === "m" ? "Meting" : "Bijgevuld"),
+      e.type === "m" ? N(e.cm, true) : null, e.type === "m" ? N(e.liters) : null, e.type === "f" ? N(e.liters) : null,
+      p ? N(p.used) : null, p ? N(p.days) : null, p && p.perDay !== null ? N(p.perDay, true) : null]);
+  }
+  return rows;
+}
+
+$("export").onclick = async () => {
+  if (!entries.length) { toast("Nog niets om te exporteren"); return; }
+  const blob = buildXlsx(exportRows());
+  const name = `stookolie-${todayISO()}.xlsx`;
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (err) { if (err.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+
+// ---------- Init ----------
+$("cap").textContent = nf0.format(Math.round(CAPACITY));
+$("date").value = todayISO();
+render();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
