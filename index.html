@@ -119,12 +119,14 @@
     <div class="stat"><b id="sFree">–</b><span>nog bij te vullen (volgens schatting)</span></div>
   </div>
 
+  <div class="stat" style="margin-top:10px"><b id="sModel">–</b><span id="sModelSub"></span></div>
+
   <h2>Historiek</h2>
   <ul class="hist" id="hist"></ul>
   <div class="row" style="margin-top:8px">
     <button class="secondary" id="export" type="button" style="flex:1">Exporteer naar Excel</button>
   </div>
-  <p class="note">Tank: liggende cilinder, 400 cm lang, Ø 125 cm, inhoud <span id="cap"></span> L. De gegevens staan alleen op deze iPhone; exporteer geregeld als back-up.<br>Schatting: KMI-normalen Ukkel (1991–2020), 13 L/dag bij 10 °C overdag en 5 °C ’s nachts, brander uit van mei t.e.m. september, bij daggemiddelde ≥ 16,5 °C of nachten boven 15 °C.</p>
+  <p class="note">Tank: liggende cilinder, 400 cm lang, Ø 125 cm, inhoud <span id="cap"></span> L. De gegevens staan alleen op deze iPhone; exporteer geregeld als back-up.<br>Schatting: KMI-normalen Ukkel (1991–2020), geijkt op je eigen metingen (standaard 13 L/dag bij 10 °C overdag en 5 °C ’s nachts), brander uit van mei t.e.m. september, bij daggemiddelde ≥ 16,5 °C of nachten boven 15 °C.</p>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -150,7 +152,9 @@ const T_BASE = 16.5;          // geen verwarming als daggemiddelde >= 16,5 °C
 const NIGHT_OFF = 15;         // brander uit als nachttemperatuur > 15 °C
 const OFF_MONTHS = [4, 5, 6, 7, 8]; // brander uit van mei t.e.m. september
 const REF = { tDay: 10, tNight: 5, litersPerDay: 13 }; // eigen ervaring
-const L_PER_DEGREE_DAY = REF.litersPerDay / (T_BASE - (REF.tDay + REF.tNight) / 2);
+const REF_DD = T_BASE - (REF.tDay + REF.tNight) / 2;
+const K_DEFAULT = REF.litersPerDay / REF_DD; // liter per graaddag
+let K = K_DEFAULT, MODEL = { calibrated: false };
 function normalTemps(dateMs) {
   // lineair geïnterpoleerd tussen de maandmiddens
   const d = new Date(dateMs);
@@ -162,11 +166,26 @@ function normalTemps(dateMs) {
   const i0 = (m0 + 12) % 12, i1 = (m0 + 13) % 12;
   return { max: TMAX[i0] + f * (TMAX[i1] - TMAX[i0]), min: TMIN[i0] + f * (TMIN[i1] - TMIN[i0]) };
 }
-function estUsePerDay(dateMs) {
+function degreeDays(dateMs) {
   if (OFF_MONTHS.includes(new Date(dateMs).getUTCMonth())) return 0;
   const t = normalTemps(dateMs);
   if (t.min > NIGHT_OFF) return 0;
-  return Math.max(0, T_BASE - (t.max + t.min) / 2) * L_PER_DEGREE_DAY;
+  return Math.max(0, T_BASE - (t.max + t.min) / 2);
+}
+function estUsePerDay(dateMs) { return degreeDays(dateMs) * K; }
+function ddBetween(fromIso, toIso) { // dagen na fromIso t.e.m. toIso
+  let s = 0;
+  for (let t = Date.parse(fromIso + "T00:00:00Z") + 86400000, e = Date.parse(toIso + "T00:00:00Z"); t <= e; t += 86400000) s += degreeDays(t);
+  return s;
+}
+// IJk het model op de gemeten periodes: K = totaal verbruik / totaal graaddagen
+// De standaardwaarde telt mee als ~10 winterdagen (100 graaddagen), zodat één afwijkende meting het model niet laat ontsporen
+const PRIOR_DD = 100;
+function calibrate() {
+  let used = 0, dd = 0, n = 0;
+  periods().forEach(p => { const d = ddBetween(p.from.date, p.to.date); if (d > 0) { used += p.used; dd += d; n++; } });
+  if (dd > 0) { K = Math.max(0, (used + K_DEFAULT * PRIOR_DD) / (dd + PRIOR_DD)); MODEL = { calibrated: true, n, used, dd }; }
+  else { K = K_DEFAULT; MODEL = { calibrated: false, n }; }
 }
 
 // ---------- Storage ----------
@@ -201,7 +220,7 @@ function periods() {
     if (prev) {
       const used = prev.liters + refills - e.liters;
       const days = daysBetween(prev.date, e.date);
-      out.set(e.id, { from: prev, used, days, refills, perDay: days > 0 ? used / days : null });
+      out.set(e.id, { from: prev, to: e, used, days, refills, perDay: days > 0 ? used / days : null });
     }
     prev = e; refills = 0;
   }
@@ -271,6 +290,7 @@ function showLatest() {
 
 // ---------- Render ----------
 function render() {
+  calibrate();
   const per = periods();
   const list = sorted().reverse();
   const ul = $("hist");
@@ -301,6 +321,11 @@ function render() {
   $("sAvg").textContent = lp && lp.perDay !== null ? nf1.format(lp.perDay) + " L" : "–";
   let totUsed = 0, totDays = 0;
   per.forEach(p => { totUsed += p.used; totDays += p.days; });
+  const atRef = K * REF_DD;
+  $("sModel").textContent = `${nf1.format(atRef)} L/dag bij 10 °C / 5 °C`;
+  $("sModelSub").textContent = MODEL.calibrated
+    ? `Verbruiksmodel geijkt op ${MODEL.n} meetperiode${MODEL.n === 1 ? "" : "s"} (${nf0.format(MODEL.used)} L over ${nf0.format(MODEL.dd)} graaddagen) · standaard was ${REF.litersPerDay} L`
+    : `Verbruiksmodel: standaardwaarde (${REF.litersPerDay} L). Wordt automatisch geijkt zodra er meer metingen in het stookseizoen zijn.`;
   $("sTotalAvg").textContent = totDays > 0 ? nf1.format(totUsed / totDays) + " L" : "–";
   const est = estimateToday();
   $("sFree").textContent = est ? fmtL(CAPACITY - est.liters) : "–";
