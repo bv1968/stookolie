@@ -30,6 +30,8 @@
   .result { display: flex; gap: 16px; align-items: center; }
   .tank { width: 92px; height: 92px; flex: none; }
   .big { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .sub2 { color: var(--muted); font-size: 13px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .sub2:empty { display: none; }
   .sub { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
   label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
   input { width: 100%; font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 10px;
@@ -80,6 +82,7 @@
       <div>
         <div class="big" id="liters">–</div>
         <div class="sub" id="litersSub">Vul een peilhoogte in</div>
+        <div class="sub2" id="litersSub2"></div>
       </div>
     </div>
   </div>
@@ -113,7 +116,7 @@
     <div class="stat"><b id="sLast">–</b><span>verbruikt sinds vorige meting</span></div>
     <div class="stat"><b id="sAvg">–</b><span>gemiddeld per dag (laatste periode)</span></div>
     <div class="stat"><b id="sTotalAvg">–</b><span>gemiddeld per dag (alles)</span></div>
-    <div class="stat"><b id="sFree">–</b><span>nog bij te vullen (tot vol)</span></div>
+    <div class="stat"><b id="sFree">–</b><span>nog bij te vullen (volgens schatting)</span></div>
   </div>
 
   <h2>Historiek</h2>
@@ -121,7 +124,7 @@
   <div class="row" style="margin-top:8px">
     <button class="secondary" id="export" type="button" style="flex:1">Exporteer naar Excel</button>
   </div>
-  <p class="note">Tank: liggende cilinder, 400 cm lang, Ø 125 cm, inhoud <span id="cap"></span> L. De gegevens staan alleen op deze iPhone; exporteer geregeld als back-up.</p>
+  <p class="note">Tank: liggende cilinder, 400 cm lang, Ø 125 cm, inhoud <span id="cap"></span> L. De gegevens staan alleen op deze iPhone; exporteer geregeld als back-up.<br>Schatting: KMI-normalen Ukkel (1991–2020), 13 L/dag bij 10 °C overdag en 5 °C ’s nachts, geen verbruik bij daggemiddelde ≥ 16,5 °C of nachten boven 15 °C.</p>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -138,6 +141,31 @@ function litersAt(h) {
   return area * TANK.lengthCm / 1000;
 }
 const CAPACITY = litersAt(TANK.diameterCm);
+
+// ---------- Verbruiksschatting (graaddagen) ----------
+// KMI-normalen Ukkel 1991-2020: gemiddelde dag-max en nacht-min per maand (°C)
+const TMAX = [7.0, 8.0, 11.8, 15.9, 19.3, 22.1, 24.1, 23.9, 20.4, 15.8, 10.8, 7.5];
+const TMIN = [1.4, 1.5, 3.5, 6.0, 9.2, 12.0, 14.1, 13.9, 11.3, 8.1, 4.6, 2.1];
+const T_BASE = 16.5;          // geen verwarming als daggemiddelde >= 16,5 °C
+const NIGHT_OFF = 15;         // brander uit als nachttemperatuur > 15 °C
+const REF = { tDay: 10, tNight: 5, litersPerDay: 13 }; // eigen ervaring
+const L_PER_DEGREE_DAY = REF.litersPerDay / (T_BASE - (REF.tDay + REF.tNight) / 2);
+function normalTemps(dateMs) {
+  // lineair geïnterpoleerd tussen de maandmiddens
+  const d = new Date(dateMs);
+  const y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const mid = (yy, mm) => Date.UTC(yy, mm, 15);
+  let m0 = d.getUTCDate() >= 15 ? m : m - 1;
+  const t0 = mid(y, m0), t1 = mid(y, m0 + 1);
+  const f = (dateMs - t0) / (t1 - t0);
+  const i0 = (m0 + 12) % 12, i1 = (m0 + 13) % 12;
+  return { max: TMAX[i0] + f * (TMAX[i1] - TMAX[i0]), min: TMIN[i0] + f * (TMIN[i1] - TMIN[i0]) };
+}
+function estUsePerDay(dateMs) {
+  const t = normalTemps(dateMs);
+  if (t.min > NIGHT_OFF) return 0;
+  return Math.max(0, T_BASE - (t.max + t.min) / 2) * L_PER_DEGREE_DAY;
+}
 
 // ---------- Storage ----------
 const KEY = "stookolie.entries.v1";
@@ -198,6 +226,7 @@ function updatePreview() {
     $("err").textContent = "";
     const l = litersAt(v);
     showLevel(l, `${nf1.format(l / CAPACITY * 100)} % vol · bij ${nf1.format(v)} cm`);
+    $("litersSub2").textContent = "";
   } else {
     $("err").textContent = "";
     showLatest();
@@ -213,14 +242,29 @@ function currentState() {
   const added = after.reduce((s, e) => s + e.liters, 0);
   return { last, added, liters: Math.min(last.liters + added, CAPACITY), lastFill: after[after.length - 1] };
 }
-function showLatest() {
+function estimateToday() {
   const st = currentState();
-  if (!st) { $("liters").textContent = "–"; $("litersSub").textContent = "Vul een peilhoogte in"; $("oilRect").setAttribute("height", 0); return; }
-  const pct = `${nf1.format(st.liters / CAPACITY * 100)} % vol`;
-  const sub = st.added > 0
-    ? `${pct} · meting ${fmtDate(st.last.date)} (${fmtL(st.last.liters)}) + bijgevuld ${fmtL(st.added)}`
-    : `${pct} · laatste meting ${fmtDate(st.last.date)}`;
-  showLevel(st.liters, sub);
+  if (!st) return null;
+  const startMs = Date.parse(st.last.date + "T00:00:00Z"), endMs = Date.parse(todayISO() + "T00:00:00Z");
+  const fills = sorted().filter(e => e.type === "f" && e.date > st.last.date);
+  let l = st.last.liters, used = 0;
+  for (let t = startMs + 86400000; t <= endMs; t += 86400000) {
+    const iso = new Date(t).toISOString().slice(0, 10);
+    for (const f of fills) if (f.date === iso) l = Math.min(l + f.liters, CAPACITY);
+    const u = Math.min(estUsePerDay(t), l);
+    l -= u; used += u;
+  }
+  return { liters: l, used, days: Math.max(0, Math.round((endMs - startMs) / 86400000)), today: estUsePerDay(endMs), st };
+}
+function showLatest() {
+  const est = estimateToday();
+  if (!est) { $("liters").textContent = "–"; $("litersSub").textContent = "Vul een peilhoogte in"; $("litersSub2").textContent = ""; $("oilRect").setAttribute("height", 0); return; }
+  const st = est.st;
+  const pct = v => `${nf1.format(v / CAPACITY * 100)} % vol`;
+  showLevel(est.liters, `Schatting vandaag · ${pct(est.liters)} · ~${nf1.format(est.today)} L/dag`);
+  $("litersSub2").textContent = st.added > 0
+    ? `Sinds laatste meting: ${fmtL(st.liters)} (${pct(st.liters)}) · meting ${fmtDate(st.last.date)} (${fmtL(st.last.liters)}) + bijgevuld ${fmtL(st.added)}`
+    : `Laatste meting: ${fmtL(st.liters)} (${pct(st.liters)}) op ${fmtDate(st.last.date)}`;
 }
 
 // ---------- Render ----------
@@ -256,8 +300,8 @@ function render() {
   let totUsed = 0, totDays = 0;
   per.forEach(p => { totUsed += p.used; totDays += p.days; });
   $("sTotalAvg").textContent = totDays > 0 ? nf1.format(totUsed / totDays) + " L" : "–";
-  const st = currentState();
-  $("sFree").textContent = st ? fmtL(CAPACITY - st.liters) : "–";
+  const est = estimateToday();
+  $("sFree").textContent = est ? fmtL(CAPACITY - est.liters) : "–";
   updatePreview();
 }
 
